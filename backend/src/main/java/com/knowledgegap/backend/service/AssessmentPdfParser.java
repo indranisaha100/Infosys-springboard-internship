@@ -45,11 +45,9 @@ public class AssessmentPdfParser {
             "(?:Q\\s*)?(\\d{1,4})\\s*(?:[.)\\-:]|\\s)\\s*\\(?([A-D])\\)?\\b",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern PAGE_FOOTER_SUFFIX = Pattern.compile(
-            "(?i)\\s+(?:Software\\s+Development\\s*[\\u2013\\u2014-]?\\s*)?MCQ"
-                    + "(?:\\s+(?:Question\\s+)?Paper)?(?:\\s+with\\s+Answers)?\\s+Page\\s+\\d+\\s*$");
-    private static final Pattern PAGE_FOOTER_LINE = Pattern.compile(
-            "(?i)^\\s*(?:Software\\s+Development\\s*[\\u2013\\u2014-]?\\s*)?MCQ"
-                    + "(?:\\s+(?:Question\\s+)?Paper)?(?:\\s+with\\s+Answers)?\\s+Page\\s+\\d+\\s*$");
+        "(?i)\\s*(?:Software\\s+Development\\s+)?(?:[\\u2013\\u2014-]\\s*)?"
+                + "MCQ(?:\\s+(?:Question\\s+)?Paper)?"
+                + "(?:\\s+with\\s+Answers)?\\s+Page\\s+\\d+\\s*$");
 
     @Value("${TESSERACT_CMD:tesseract}")
     private String tesseractCommand;
@@ -108,14 +106,16 @@ public class AssessmentPdfParser {
 
         for (String rawLine : text.split("\\R")) {
             for (String line : splitInlineOptions(rawLine)) {
-                String value = PAGE_FOOTER_SUFFIX.matcher(line).replaceFirst("").trim();
-                if (value.isEmpty()) continue;
-                if (PAGE_FOOTER_LINE.matcher(value).matches()) continue;
+                String value = line.trim();
 
-                if (readingAnswerKey) {
-                    collectAnswerKey(value, answerKey);
-                    continue;
-                }
+                if (value.isEmpty()) continue;
+
+                value = PAGE_FOOTER_SUFFIX.matcher(value).replaceFirst("").trim();
+                if (value.isEmpty()) continue;
+                                if (readingAnswerKey) {
+                                    collectAnswerKey(value, answerKey);
+                                    continue;
+                                }
 
                 Matcher inlineAnswer = INLINE_ANSWER.matcher(value);
                 if (inlineAnswer.matches() && current != null) {
@@ -233,6 +233,7 @@ public class AssessmentPdfParser {
     }
 
     private static List<String> splitInlineOptions(String line) {
+        if (INLINE_ANSWER.matcher(line.trim()).matches()) return List.of(line);
         return List.of(line.split("\\s+(?=(?:\\([A-D]\\)|[A-D][).:-])\\s+)", -1));
     }
 
