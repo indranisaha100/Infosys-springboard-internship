@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { downloadFile, request } from "../../../shared/services/api";
 import DashboardHeader from "../../../shared/components/DashboardHeader";
 import SkillAssessment from "../../skill-assessment/components/SkillAssessment";
-import { loadResult, scoreByTopic } from "../../skill-assessment/data/skillAssessmentData";
+import { loadResult } from "../../skill-assessment/data/skillAssessmentData";
 import MessagesPanel from "../../messaging/components/MessagesPanel";
 import SidebarIcon from "../../../shared/components/SidebarIcon";
 import NotificationInbox from "../../../shared/components/NotificationInbox";
@@ -676,14 +676,11 @@ export default function DashboardPage() {
     localStorage.removeItem("kgipUser");
     navigate("/login", { replace: true });
   }
+  // The assessment component submits to the server (which grades against the HR benchmarks) before calling this.
   async function assessmentCompleted({ scores, attempt }) {
     setAiRecommendations(null);
     setAiRecommendationFor(null);
     setAiError("");
-    await request("/employee/assessments", {
-      method: "POST",
-      body: JSON.stringify({ scores }),
-    });
     setAssessmentResult({ ...attempt, scores });
     loadDashboard();
   }
@@ -702,16 +699,15 @@ export default function DashboardPage() {
   const statTones = ["blue", "orange", "purple", "green"];
   const firstName = user.firstName || user.email?.split("@")[0] || "there";
   const initials = `${user.firstName?.[0] || ""}${user.lastName?.[0] || ""}`.toUpperCase() || "AM";
-  const assessmentScores = assessmentResult
-    ? assessmentResult.scores || scoreByTopic(assessmentResult.questions, assessmentResult.answers)
-    : [];
+  const assessmentScores = assessmentResult?.scores || [];
   const assessmentRows = assessmentScores.map((score) => {
     const current = Math.round((score.right / score.total) * 100);
     const required = Math.round((score.target / score.total) * 100);
     const difference = current - required;
     const priority = difference >= 0 ? "Low" : score.right === 0 ? "High" : "Medium";
     const tone = priority === "Low" ? "green" : priority === "High" ? "red" : "orange";
-    const code = { Java: "JV", SQL: "SQ", React: "RE", "Problem Solving": "PS", "REST APIs": "API", "Git and Version Control": "GIT" }[score.topic];
+    const knownCodes = { Java: "JV", SQL: "SQ", React: "RE", "Problem Solving": "PS", "REST APIs": "API", "Git and Version Control": "GIT" };
+    const code = knownCodes[score.topic] || score.topic.split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 3).map((word) => word[0]).join("").toUpperCase() || "SK";
     return [code, score.topic, current, required, `${difference > 0 ? "+" : ""}${difference}%`, priority, tone];
   });
 

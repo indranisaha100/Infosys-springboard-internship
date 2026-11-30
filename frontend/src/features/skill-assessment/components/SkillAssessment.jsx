@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import '../styles/skillAssessment.css'
+import { request } from '../../../shared/services/api'
 import {
-  buildQuestions, clearResult, growth, loadDone, loadResult, recommendations,
-  saveResult, scoreByTopic, toggleDone,
+  clearResult, growth, levelFor, loadDone, loadResult, percentOf, recommendations,
+  saveResult, toggleDone,
 } from '../data/skillAssessmentData'
 
 const LETTERS = ['A', 'B', 'C', 'D']
@@ -35,20 +36,46 @@ const Retake = () => (
   </Icon>
 )
 
+const messageOf = (error) =>
+  error instanceof Error ? error.message.replace(/^HTTP \d+: /, '') : 'The request failed.'
+
 /**
- * Self-contained skills and assessment page.
- * Optional prop: onComplete({ scores, recommendations, attempt }) persists a submitted attempt.
+ * Skills and assessment page driven by the central assessment system.
+ * The server builds the paper from HR's department benchmarks and grades the answers.
+ * Optional props: onComplete({ scores, attempt }) is called after a submission is saved; onRetake() on retake.
  */
 export default function SkillAssessment({ onComplete, onRetake, persistedResult }) {
   const [localSaved, setLocalSaved] = useState(loadResult)
   const saved = persistedResult?.scores?.length ? persistedResult : localSaved
-  const [questions, setQuestions] = useState(buildQuestions)
+  const [paper, setPaper] = useState(null)
+  const [loadingPaper, setLoadingPaper] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [index, setIndex] = useState(0)
   const [answers, setAnswers] = useState({})
   const [done, setDone] = useState(loadDone)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
 
+  // Fetch a fresh paper whenever there is no saved result to show (first visit, or after a retake).
+  useEffect(() => {
+    if (saved) return undefined
+    let cancelled = false
+    setLoadingPaper(true)
+    setLoadError('')
+    request('/employee/assessment/paper')
+      .then((data) => {
+        if (cancelled) return
+        setPaper(data)
+        setAnswers({})
+        setIndex(0)
+      })
+      .catch((error) => { if (!cancelled) setLoadError(messageOf(error)) })
+      .finally(() => { if (!cancelled) setLoadingPaper(false) })
+    return () => { cancelled = true }
+  }, [saved, reloadKey])
+
+  const questions = paper?.questions || []
   const total = questions.length
   const answered = Object.keys(answers).length
 
@@ -56,27 +83,32 @@ export default function SkillAssessment({ onComplete, onRetake, persistedResult 
     if (submitting) return
     setSubmitting(true)
     setSubmitError('')
-    const scores = scoreByTopic(questions, answers)
-    const attempt = { questions, answers, submittedAt: new Date().toISOString() }
     try {
-      await onComplete?.({ scores, recommendations: recommendations(scores), attempt })
-      saveResult(questions, answers, attempt.submittedAt)
+      const byId = {}
+      questions.forEach((question, i) => { byId[question.id] = answers[i] })
+      const result = await request('/employee/assessment/submit', {
+        method: 'POST',
+        body: JSON.stringify({ answers: byId }),
+      })
+      saveResult(result.scores, result.submittedAt)
       setLocalSaved(loadResult())
+      await onComplete?.({ scores: result.scores, attempt: { submittedAt: result.submittedAt } })
     } catch (error) {
-      setSubmitError(error.message || 'The assessment could not be saved. Please try again.')
+      setSubmitError(messageOf(error) || 'The assessment could not be saved. Please try again.')
     } finally {
       setSubmitting(false)
     }
   }
 
-  // A retake builds a new set of questions.
+  // A retake asks a fresh random mix of questions from the bank.
   const retake = () => {
     clearResult()
     setLocalSaved(null)
-    setQuestions(buildQuestions())
+    setPaper(null)
     setAnswers({})
     setIndex(0)
     setSubmitError('')
+    setReloadKey((key) => key + 1)
     onRetake?.()
   }
 
@@ -88,12 +120,52 @@ export default function SkillAssessment({ onComplete, onRetake, persistedResult 
     )
   }
 
+  if (loadingPaper || (!paper && !loadError)) {
+    return <div className="sa-root"><div className="sa-wrap"><div className="sa-card sa-muted">Preparing your assessment…</div></div></div>
+  }
+
+  if (loadError) {
+    return (
+      <div className="sa-root"><div className="sa-wrap"><div className="sa-card">
+        <p role="alert" style={{ margin: 0 }}>{loadError}</p>
+        <button type="button" className="sa-btn" style={{ marginTop: 12 }} onClick={() => setReloadKey((key) => key + 1)}>Try again</button>
+      </div></div></div>
+    )
+  }
+
+  if (!paper.ready) {
+    return (
+      <div className="sa-root"><div className="sa-wrap"><div className="sa-card">
+        <h2 className="sa-title">No assessment available yet</h2>
+        <p className="sa-muted" style={{ margin: '6px 0 0' }}>{paper.message}</p>
+        {paper.pending?.length > 0 && (
+          <p className="sa-small sa-muted" style={{ margin: '10px 0 0' }}>
+            Waiting for HR to add questions for: {paper.pending.join(', ')}.
+          </p>
+        )}
+      </div></div></div>
+    )
+  }
+
   const q = questions[index]
   const isLast = index === total - 1
 
   return (
     <div className="sa-root">
       <div className="sa-wrap">
+        <div className="sa-scope">
+          <span className="sa-small sa-muted">
+            {paper.department ? `${paper.department} assessment` : 'Your assessment'} · set by HR benchmarks
+          </span>
+          <div className="sa-chips">
+            {paper.competencies.map((c) => (
+              <span key={c.name} className="sa-chip-tag">{c.name} · target {c.targetPercent}%</span>
+            ))}
+          </div>
+          {paper.pending?.length > 0 && (
+            <span className="sa-small sa-faint">Not yet available (HR is adding questions): {paper.pending.join(', ')}</span>
+          )}
+        </div>
         <div className="sa-card">
           <div className="sa-between sa-small">
             <span className="sa-step">Question {index + 1} of {total}</span>
@@ -111,7 +183,7 @@ export default function SkillAssessment({ onComplete, onRetake, persistedResult 
               const selected = answers[index] === i
               return (
                 <button
-                  key={opt}
+                  key={`${q.id}-${i}`}
                   type="button"
                   role="radio"
                   aria-checked={selected}
@@ -158,7 +230,7 @@ export default function SkillAssessment({ onComplete, onRetake, persistedResult 
         </div>
         {submitError && <p className="sa-footer" role="alert">{submitError}</p>}
         <p className="sa-footer">
-          Each attempt uses a different mix of questions. Submitted scores are saved to your employee record.
+          Questions come from the central question bank for the subjects HR benchmarked for your department. Answers are graded on the server and saved to your employee record.
         </p>
       </div>
     </div>
@@ -193,7 +265,7 @@ function CourseRow({ course, topic, done, onToggle }) {
 }
 
 function Results({ saved, done, setDone, onRetake }) {
-  const scores = saved.scores || scoreByTopic(saved.questions, saved.answers)
+  const scores = saved.scores || []
   const recs = recommendations(scores)
   const growing = growth(scores)
   const suggested = recs.flatMap((r) => r.courses)
@@ -207,12 +279,14 @@ function Results({ saved, done, setDone, onRetake }) {
         <div className="sa-scores">
           {scores.map((s) => {
             const ok = s.right >= s.target
+            const percent = s.percent ?? percentOf(s.right, s.total)
+            const targetPercent = s.targetPercent ?? percentOf(s.target, s.total)
             return (
               <div key={s.topic}>
                 <div className="sa-score-top">
-                  <span>{s.topic}</span>
+                  <span>{s.topic} <span className="sa-faint sa-small">{s.level || levelFor(percent)}</span></span>
                   <span style={{ fontWeight: 600, color: ok ? 'var(--sa-ok)' : '#b57a05' }}>
-                    {s.right} of {s.total} - target {s.target}
+                    {s.right} of {s.total} ({percent}%) - target {targetPercent}%
                   </span>
                 </div>
                 <div className="sa-track" style={{ marginTop: 4 }}>
@@ -238,8 +312,8 @@ function Results({ saved, done, setDone, onRetake }) {
             <span className={`sa-badge ${r.priority.toLowerCase()}`}>{r.priority} priority</span>
           </div>
           <p className="sa-small sa-muted" style={{ margin: '6px 0 4px' }}>
-            You scored {r.right} of {r.total} in {r.topic}, which is below the target level for your
-            role. Work through these courses in order.
+            You scored {r.right} of {r.total} in {r.topic}, which is below the benchmark HR set for your
+            department. Work through these courses in order.
           </p>
           {r.courses.map((c) => (
             <CourseRow key={c.title} course={c} done={done} onToggle={toggle} />

@@ -8,7 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
-/** Shared parsing and matching rules so the benchmark screen and the gap analysis always agree. */
+/** Shared department benchmark rules so assessments and the gap analysis always agree. */
 public final class RoleBenchmarkRules {
     private RoleBenchmarkRules() {
     }
@@ -49,17 +49,8 @@ public final class RoleBenchmarkRules {
         return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 
-    /** Department first, then the role the person asked for, then their platform role. Null if nothing matches. */
+    /** Returns only benchmarks for the employee's department. */
     public static List<RoleRequirement> requirementsFor(User employee, Map<String, List<RoleRequirement>> byRole) {
-        List<RoleRequirement> match = byRole.get(key(employee.getDepartment()));
-        if (match != null) return match;
-        match = byRole.get(roleKey(employee.getRequestedRole()));
-        if (match != null) return match;
-        return byRole.get(roleKey(employee.getRole()));
-    }
-
-    private static String roleKey(String role) {
-        if (role == null) return "";
-        return role.replaceFirst("(?i)^ROLE_", "").replace('_', ' ').trim().toLowerCase(Locale.ROOT);
+        return byRole.get(key(employee.getDepartment()));
     }
 }

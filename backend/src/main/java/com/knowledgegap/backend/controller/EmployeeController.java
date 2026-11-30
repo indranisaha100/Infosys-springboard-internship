@@ -44,15 +44,6 @@ import java.util.HashSet;
 @RestController
 @RequestMapping("/api/employee")
 public class EmployeeController {
-    private static final Map<String, Integer> ASSESSMENT_TARGETS = Map.of(
-            "Java", 2,
-            "SQL", 2,
-            "React", 1,
-            "Problem Solving", 2,
-            "REST APIs", 1,
-            "Git and Version Control", 1);
-    private static final int QUESTIONS_PER_TOPIC = 2;
-
     private final UserRepository userRepository;
     private final JwtTokenProvider jwtTokenProvider;
     private final GeminiRecommendationService geminiRecommendationService;
@@ -122,36 +113,17 @@ public class EmployeeController {
                 null, null, null, null, null, null);
     }
 
+    /**
+     * Retired: scores used to be graded in the browser against a fixed topic list. Assessments are now built and
+     * graded on the server from the department's role benchmarks - see EmployeeAssessmentController.
+     */
     @PostMapping("/assessments")
-    @Transactional
     public ResponseEntity<?> saveAssessment(
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @RequestBody(required = false) RecommendationScoresRequest request) {
-        Optional<User> user = authenticatedEmployee(authorization);
-        if (user.isEmpty()) return unauthorized();
-        if (!isValidAssessment(request)) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Valid assessment scores are required."));
-        }
-
-        Instant submittedAt = Instant.now();
-        List<AssessmentScore> records = request.getScores().stream().map(score -> {
-            AssessmentScore record = new AssessmentScore();
-            record.setEmployeeEmail(user.get().getEmail());
-            record.setTopic(score.getTopic());
-            record.setRightAnswers(score.getRight());
-            record.setTotalQuestions(score.getTotal());
-            record.setTargetAnswers(score.getTarget());
-            record.setSubmittedAt(submittedAt);
-            return record;
-        }).toList();
-        assessmentScoreRepository.saveAll(records);
-        if (learningProgressService != null) {
-            Map<String, Boolean> metTarget = new LinkedHashMap<>();
-            records.forEach(record -> metTarget.put(record.getTopic(),
-                    record.getRightAnswers() >= record.getTargetAnswers()));
-            learningProgressService.closePlansForMetTargets(user.get().getEmail(), metTarget);
-        }
-        return ResponseEntity.ok(Map.of("message", "Assessment scores saved.", "submittedAt", submittedAt));
+        if (authenticatedEmployee(authorization).isEmpty()) return unauthorized();
+        return ResponseEntity.status(HttpStatus.GONE).body(Map.of("message",
+                "Assessments are now graded by the server. Use POST /api/employee/assessment/submit."));
     }
 
     @GetMapping("/assessments/latest")
@@ -508,24 +480,22 @@ public ResponseEntity<?> chat(
         return authenticatedUser(authorization).filter(user -> "ROLE_EMPLOYEE".equals(user.getRole()));
     }
 
+    /** Structural check only: topics come from HR's benchmarks, so there is no fixed list to compare with. */
     private boolean isValidAssessment(RecommendationScoresRequest request) {
-        if (request == null || request.getScores() == null
-                || request.getScores().size() != ASSESSMENT_TARGETS.size()) {
+        if (request == null || request.getScores() == null || request.getScores().isEmpty()) {
             return false;
         }
-
         Set<String> topics = new HashSet<>();
         for (RecommendationScoresRequest.ScoreDto score : request.getScores()) {
-            if (score == null || score.getTopic() == null
-                    || !ASSESSMENT_TARGETS.containsKey(score.getTopic())
-                    || !topics.add(score.getTopic())
-                    || score.getTotal() != QUESTIONS_PER_TOPIC
+            if (score == null || score.getTopic() == null || score.getTopic().isBlank()
+                    || !topics.add(score.getTopic().trim().toLowerCase())
+                    || score.getTotal() <= 0
                     || score.getRight() < 0 || score.getRight() > score.getTotal()
-                    || score.getTarget() != ASSESSMENT_TARGETS.get(score.getTopic())) {
+                    || score.getTarget() < 0 || score.getTarget() > score.getTotal()) {
                 return false;
             }
         }
-        return topics.size() == ASSESSMENT_TARGETS.size();
+        return true;
     }
 
     private List<RecommendationScoresRequest.ScoreDto> scoreDtosForSubmission(

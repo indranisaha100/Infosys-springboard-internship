@@ -27,6 +27,7 @@ public class HrManagementController {
     private final LearningPathRepository paths;
     private final TrainingProgrammeRepository programmes;
     private final RoleRequirementRepository roleRequirements;
+    private final DepartmentRepository departments;
     private final LearningEnrollmentRepository enrollments;
     private final FeedbackRepository feedback;
     private final HrNotificationRepository notifications;
@@ -40,12 +41,13 @@ public class HrManagementController {
             LearningPathRepository paths, TrainingProgrammeRepository programmes, UserRepository users,
             JwtTokenProvider tokens, RoleRequirementRepository roleRequirements,
             LearningEnrollmentRepository enrollments, FeedbackRepository feedback,
-            HrNotificationRepository notifications) {
+            HrNotificationRepository notifications, DepartmentRepository departments) {
         this.competencies = competencies;
         this.resources = resources;
         this.paths = paths;
         this.programmes = programmes;
         this.roleRequirements = roleRequirements;
+        this.departments = departments;
         this.users = users;
         this.tokens = tokens;
         this.enrollments = enrollments;
@@ -205,7 +207,12 @@ public class HrManagementController {
     @GetMapping("/role-requirements")
     public ResponseEntity<?> roleRequirements(@RequestHeader(value = "Authorization", required = false) String auth) {
         if (!authorized(auth)) return unauthorized();
-        return ResponseEntity.ok(roleRequirements.findAllByOrderByRoleNameAsc());
+        Set<String> departmentNames = departments.findAllByOrderByNameAsc().stream()
+                .map(department -> department.getName().trim().toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
+        return ResponseEntity.ok(roleRequirements.findAllByOrderByRoleNameAsc().stream()
+                .filter(requirement -> departmentNames.contains(requirement.getRoleName().trim().toLowerCase(java.util.Locale.ROOT)))
+                .toList());
     }
 
     @PostMapping("/role-requirements")
@@ -214,20 +221,23 @@ public class HrManagementController {
         if (!authorized(auth)) return unauthorized();
         if (requirement.getRoleName() == null || requirement.getRoleName().isBlank()
                 || requirement.getCompetency() == null || requirement.getCompetency().isBlank()) {
-            return bad("Role name and competency are required.");
+            return bad("Department and subject are required.");
         }
+        java.util.Optional<com.knowledgegap.backend.model.Department> department =
+                departments.findByNameIgnoreCase(requirement.getRoleName().trim());
+        if (department.isEmpty()) return bad("Choose a department created by HR.");
         java.util.Optional<String> proficiency = com.knowledgegap.backend.service.RoleBenchmarkRules
                 .normalizeProficiency(requirement.getRequiredProficiency());
         if (proficiency.isEmpty()) {
             return bad("Target proficiency must be Beginner, Intermediate, Advanced, Expert or a percentage from 1 to 100.");
         }
-        requirement.setRoleName(requirement.getRoleName().trim());
+        requirement.setRoleName(department.get().getName());
         requirement.setCompetency(requirement.getCompetency().trim());
         requirement.setRequiredProficiency(proficiency.get());
         boolean duplicate = roleRequirements.findAllByOrderByRoleNameAsc().stream().anyMatch(existing ->
                 existing.getRoleName().trim().equalsIgnoreCase(requirement.getRoleName())
                         && existing.getCompetency().trim().equalsIgnoreCase(requirement.getCompetency()));
-        if (duplicate) return bad("A benchmark for this role and competency already exists. Edit it instead.");
+        if (duplicate) return bad("A benchmark for this department and subject already exists. Edit it instead.");
         requirement.setId(null);
         return ResponseEntity.status(HttpStatus.CREATED).body(roleRequirements.save(requirement));
     }

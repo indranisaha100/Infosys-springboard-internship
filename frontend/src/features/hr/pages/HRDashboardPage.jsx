@@ -10,8 +10,9 @@ import useUnreadNotificationCount from "../../../shared/hooks/useUnreadNotificat
 import HrMentorAssignments from "../components/HrMentorAssignments";
 import HrDepartments from "../components/HrDepartments";
 import HrRoleBenchmarks from "../components/HrRoleBenchmarks";
+import HrAssessmentCenter from "../components/HrAssessmentCenter";
 
-const sections = ["Dashboard", "Account Requests", "Departments", "Employee Directory", "Mentor Directory", "Mentor Assignments", "Notifications", "Role Benchmarks"];
+const sections = ["Dashboard", "Account Requests", "Departments", "Employee Directory", "Mentor Directory", "Mentor Assignments", "Notifications", "Department Benchmarks", "Skill Assessment"];
 
 const emerald = {
   primary: "#72CBA6",
@@ -101,7 +102,7 @@ function Dashboard({ analysis, onGenerate, generating }) {
         <div>
           <p className="mb-2 text-xs font-semibold uppercase tracking-[.16em] text-[#A3E4D7]">Workforce skill intelligence</p>
           <h2 className="m-0 text-3xl font-bold">HR Skill Gap Analysis</h2>
-          <p className="mb-0 mt-2 max-w-2xl text-sm leading-6 text-emerald-50">Live assessment and role benchmark data, matched against mentor expertise.</p>
+          <p className="mb-0 mt-2 max-w-2xl text-sm leading-6 text-emerald-50">Live assessment and department benchmark data, matched against mentor expertise.</p>
         </div>
         <button onClick={onGenerate} disabled={generating} className="rounded-xl bg-[#50C878] px-5 py-3 text-sm font-bold text-[#073d37] shadow-sm hover:bg-[#A3E4D7] disabled:cursor-wait disabled:opacity-60">
           {generating ? "Generating plans…" : "Generate plans & notify"}
@@ -174,6 +175,7 @@ export default function HRDashboardPage() {
   }, []);
   const [notificationCount, setNotificationCount] = useUnreadNotificationCount(Boolean(user));
   const [activeSection, setActiveSection] = useState("Dashboard");
+  const [assessmentPrefill, setAssessmentPrefill] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [analysis, setAnalysis] = useState(null);
   const [employees, setEmployees] = useState([]);
@@ -382,8 +384,20 @@ export default function HRDashboardPage() {
             </section>
           ) : activeSection === "Departments" ? (
             <HrDepartments onChanged={loadEmployeesQuietly} />
+          ) : activeSection === "Skill Assessment" ? (
+            <HrAssessmentCenter
+              onChanged={refreshAnalysis}
+              onOpenBenchmarks={() => setActiveSection("Department Benchmarks")}
+              initialSelection={assessmentPrefill}
+            />
           ) : (
-            <HrRoleBenchmarks onChanged={refreshAnalysis} />
+            <HrRoleBenchmarks
+              onChanged={refreshAnalysis}
+              onOpenAssessment={(selection) => {
+                setAssessmentPrefill(selection);
+                setActiveSection("Skill Assessment");
+              }}
+            />
           )}
         </div>
       </section>

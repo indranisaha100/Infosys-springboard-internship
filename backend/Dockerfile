@@ -8,7 +8,10 @@ RUN mvn -B package
 FROM eclipse-temurin:17-jre
 
 WORKDIR /app
-RUN useradd --system --uid 10001 --create-home appuser
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --create-home appuser
 COPY --from=build --chown=10001:10001 /workspace/target/backend-*.jar /app/app.jar
 
 USER 10001
