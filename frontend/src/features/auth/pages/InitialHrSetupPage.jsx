@@ -5,7 +5,7 @@ import PasswordInput from "../../../shared/components/PasswordInput";
 import { request } from "../../../shared/services/api";
 
 export default function InitialHrSetupPage() {
-  const [form, setForm] = useState({ name: "", email: "", department: "", password: "", confirmPassword: "", setupKey: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", confirmPassword: "", setupKey: "" });
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -19,7 +19,7 @@ export default function InitialHrSetupPage() {
       const created = await request("/auth/setup-hr", {
         method: "POST",
         headers: { "X-HR-Setup-Key": form.setupKey },
-        body: JSON.stringify({ firstName, lastName: rest.join(" "), email: form.email, department: form.department, password: form.password }),
+        body: JSON.stringify({ firstName, lastName: rest.join(" "), email: form.email, password: form.password }),
       });
       setResult(created);
       setForm({ ...form, password: "", confirmPassword: "", setupKey: "" });
@@ -33,7 +33,6 @@ export default function InitialHrSetupPage() {
       </div> : <form className="auth-form" onSubmit={submit}>
         <label>Full name<input name="name" value={form.name} onChange={update} required /></label>
         <label>Official email<input type="email" name="email" value={form.email} onChange={update} required /></label>
-        <label>Department<input name="department" value={form.department} onChange={update} required /></label>
         <div className="auth-password-field">
           <label htmlFor="setup-password">Password (at least 12 characters)</label>
           <PasswordInput id="setup-password" name="password" value={form.password} onChange={update} minLength="12" required />

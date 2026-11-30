@@ -1,6 +1,8 @@
 package com.knowledgegap.backend.controller;
 
+import com.knowledgegap.backend.model.Department;
 import com.knowledgegap.backend.model.User;
+import com.knowledgegap.backend.repository.DepartmentRepository;
 import com.knowledgegap.backend.repository.UserRepository;
 import com.knowledgegap.backend.security.JwtTokenProvider;
 import org.springframework.http.HttpHeaders;
@@ -19,17 +21,26 @@ import java.util.Optional;
 @RequestMapping("/api/auth")
 public class AuthController {
     private final UserRepository userRepository;
+    private final DepartmentRepository departmentRepository;
     private final JwtTokenProvider jwtTokenProvider;
     private final PasswordEncoder passwordEncoder;
 
     @Value("${app.security.hr-setup-key:}")
     private String hrSetupKey;
 
-    public AuthController(UserRepository userRepository, JwtTokenProvider jwtTokenProvider,
+    public AuthController(UserRepository userRepository, DepartmentRepository departmentRepository, JwtTokenProvider jwtTokenProvider,
             PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
+        this.departmentRepository = departmentRepository;
         this.jwtTokenProvider = jwtTokenProvider;
         this.passwordEncoder = passwordEncoder;
+    }
+
+    @GetMapping("/departments")
+    public ResponseEntity<?> availableDepartments() {
+        return ResponseEntity.ok(departmentRepository.findAllByOrderByNameAsc().stream()
+                .map(Department::getName)
+                .toList());
     }
 
     @PostMapping("/register")
@@ -37,8 +48,16 @@ public class AuthController {
         String email = clean(input.get("email")).toLowerCase(Locale.ROOT);
         String password = input.get("password");
         String requestedRole = normalizeRole(input.get("requestedRole"));
+        String departmentName = null;
         if (email.isBlank() || password == null || password.length() < 8) {
             return ResponseEntity.badRequest().body(Map.of("message", "Name, official email, and a password of at least 8 characters are required."));
+        }
+        if (requiresDepartment(requestedRole)) {
+            Optional<Department> department = departmentRepository.findByNameIgnoreCase(clean(input.get("department")));
+            if (department.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("message", "Choose a department created by HR for this role."));
+            }
+            departmentName = department.get().getName();
         }
         if (userRepository.findByEmail(email).isPresent()) {
             return ResponseEntity.badRequest().body(Map.of("message", "An account with this email already exists."));
@@ -49,7 +68,7 @@ public class AuthController {
         user.setFirstName(clean(input.get("firstName")));
         user.setLastName(clean(input.get("lastName")));
         user.setRequestedRole(requestedRole);
-        user.setDepartment(clean(input.get("department")));
+        user.setDepartment(departmentName);
         user.setRole("ROLE_PENDING");
         user.setStatus("PENDING");
         User saved = userRepository.save(user);
@@ -80,7 +99,7 @@ public class AuthController {
         hr.setPassword(passwordEncoder.encode(password));
         hr.setFirstName(clean(input.get("firstName")));
         hr.setLastName(clean(input.get("lastName")));
-        hr.setDepartment(clean(input.get("department")));
+        hr.setDepartment(null);
         hr.setRole("ROLE_HR");
         hr.setRequestedRole("ROLE_HR");
         hr.setStatus("APPROVED");
@@ -142,7 +161,18 @@ public class AuthController {
         user.setReviewNote(note);
         switch (action) {
             case "APPROVE" -> {
-                user.setRole(normalizeRole(user.getRequestedRole()));
+                String approvedRole = normalizeRole(user.getRequestedRole());
+                if (requiresDepartment(approvedRole)) {
+                    Optional<Department> department = departmentRepository.findByNameIgnoreCase(clean(user.getDepartment()));
+                    if (department.isEmpty()) {
+                        return ResponseEntity.badRequest().body(Map.of(
+                                "message", "This request's department is no longer available. Reject this request and ask the user to register again with an active department."));
+                    }
+                    user.setDepartment(department.get().getName());
+                } else {
+                    user.setDepartment(null);
+                }
+                user.setRole(approvedRole);
                 user.setStatus("APPROVED");
                 user.setUserId(makeUserId(user));
             }
@@ -180,6 +210,10 @@ public class AuthController {
             case "ROLE_EMPLOYEE", "ROLE_MENTOR", "ROLE_MANAGER", "ROLE_HR", "ROLE_DEPARTMENT_HEAD" -> value;
             default -> "ROLE_EMPLOYEE";
         };
+    }
+
+    private boolean requiresDepartment(String role) {
+        return "ROLE_EMPLOYEE".equals(role) || "ROLE_DEPARTMENT_HEAD".equals(role);
     }
 
     private String makeUserId(User user) {
