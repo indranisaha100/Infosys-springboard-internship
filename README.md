@@ -66,3 +66,8 @@ After the frontend has a final Render URL, update the backend CORS and WebSocket
 
 - Backend: from `backend/`, run `.\mvnw.cmd verify` (Windows) or `./mvnw verify` (macOS/Linux).
 - Frontend: from `frontend/`, run `npm ci`, `npm run lint`, and `npm run build`.
+
+## License
+
+This project is licensed under the MIT License.
+See the LICENSE file for details.
